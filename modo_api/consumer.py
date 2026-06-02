@@ -5,6 +5,7 @@
 # FUNÇÃO 2: Consumir todo o histórico (primeira execução)
 # FUNÇÃO 3: Consumir apenas dados NOVOS (incremental)
 # FUNÇÃO 4: Execução contínua (a cada 2 minutos)
+import datetime
 import sys
 import os
 # Adiciona a pasta raiz ao path
@@ -99,46 +100,61 @@ def consumir_historico(limite=10000):
 
 def consumir_novos():
     print("Iniciando consumo de novos dados...")
+    
+    # Pega o último timestamp processado
     ultimo_timestamp = obter_ultimo_timestamp()
-    if ultimo_timestamp:
-        print(f"Obtendo novos dados desde o timestamp: {ultimo_timestamp}")
-        # Consumir o histórico para garantir que todos os dados anteriores sejam processados
+    
+    # Se NÃO tem histórico, faz carga completa primeiro
+    if ultimo_timestamp is None:
+        print(" Nenhum dado encontrado. Executando carga histórica primeiro...")
         consumir_historico()
         return
-
+    
+    print(f" Buscando dados novos desde: {ultimo_timestamp}")
+    
     try:
         response = requests.get(f"{API_URL}/dados-sensores-recentes?limite=1000", timeout=30)
+        
         if response.status_code == 200:
             dados = response.json()
             registros = dados if isinstance(dados, list) else dados.get("registros", [])
             
+            # Filtra apenas registros mais recentes
             novos = []
             for r in registros:
-                timestamp_str = r.get("metadata", {}).get("timestamp")
+                timestamp_str = r.get("timestamp_str")
                 if timestamp_str:
                     try:
-                        timestam = datetime.fromisoformat(timestamp_str)
-                        if timestam > ultimo:
+                        timestamp_registro = datetime.fromisoformat(timestamp_str)
+                        if timestamp_registro > ultimo_timestamp:
                             novos.append(r)
-                    except:
+                    except ValueError as e:
+                        print(f"Erro ao converter timestamp: {timestamp_str} - {e}")
                         pass
-                    
+            
             if not novos:
                 print("Nenhum novo dado encontrado.")
                 return
-            print(f"Total de novos registros obtidos: {len(novos)}")
+            
+            print(f"Total de novos registros: {len(novos)}")
             
             for i, registro in enumerate(novos, 1):
-                print(f"Processando novo registro {i}/{len(novos)}: {registro}")
+                print(f"   Processando novo registro {i}/{len(novos)}")
                 processar_ingestao_bronze(registro)
                 processar_bronze_para_prata(registro)
-            print("Consumo de novos dados concluído.")
+            
+            print("Recalculando KPIs da Ouro...")
             processar_prata_para_ouro()
+            print("Consumo de novos dados concluído.")
+            
         else:
             print(f"Erro ao obter novos dados: {response.status_code} - {response.text}")
+            
     except requests.exceptions.RequestException as e:
         print(f"Erro de conexão ao consumir novos dados: {e}")
-    
+    except Exception as e:
+        print(f"Erro inesperado: {e}")
+            
 # =============================================
 # FUNÇÃO 4: Execução contínua (a cada 2 minutos)
 # =============================================
