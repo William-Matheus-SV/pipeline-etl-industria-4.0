@@ -51,9 +51,9 @@ Fonte (JSON/API) → Bronze (Dados Brutos) → Prata (Dados Tratados) → Ouro (
 
 O modelo local lê dados de um arquivo JSON (`dados_envase_2_meses.json`) e processa registro por registro, simulando o recebimento de mensagens de sensores.
 
-### Pré-requisitos
+### Instalar dependências
 
-# Instalar dependências
+Pré-requisitos:
 pip install mysql-connector-python
 Configuração do Banco de Dados
 Certifique-se de ter o MySQL instalado e rodando
@@ -90,13 +90,14 @@ FastAPI (Outro Grupo) → Consumer (Python) → ETL Pipeline (Bronze/Prata/Ouro)
 ↓
 MySQL (Tabelas)
 
-Endpoints Esperados da API
-Endpoint	Método	Descrição
-/dados-sensores	GET	Lista dados dos sensores (paginado)
-/dados-sensores-recentes	GET	Busca apenas dados novos
-/saude	GET	Verifica status da API
+- Endpoints Esperados da API
+- Endpoint	Método	Descrição
+- /dados-sensores	GET	Lista dados dos sensores (paginado)
+- /dados-sensores-recentes	GET	Busca apenas dados novos
+- /saude	GET	Verifica status da API
+
 Formato Esperado do JSON
-json
+```json
 {
   "metadata": {
     "maquina": "envase_01",
@@ -113,15 +114,43 @@ json
     "producao_hora": 100
   }
 }
-Implementação do Consumer
-O arquivo consumer.py será responsável por:
+```
 
+# Estrutura prevista para o consumer.py
 
-# Estrutura prevista para o consumer
+def obter_ultimo_timestamp():
+    """Consulta o banco para saber qual o dado mais recente já processado"""
+    # Busca MAX(timestamp_original) na tabela prata
+    # Retorna None se não houver dados
+
 def consumir_historico():
-    """Busca todo o histórico da API (primeira execução)"""
+    """Busca TODO o histórico da API (primeira execução)"""
     # GET /dados-sensores?limite=10000
-    # Processa todos os registros
+    # Processa todos os registros de uma vez
+    # Salva na Bronze e Prata
+
+def consumir_novos():
+    """Busca apenas dados NOVOS (incremental)"""
+    # Verifica último timestamp processado
+    # GET /dados-sensores-recentes?after={timestamp}
+    # Filtra registros mais recentes
+    # Processa apenas os novos
+
+def executar_continuamente(intervalo=120):
+    """Loop contínuo rodando a cada X segundos"""
+    # Primeiro: consumir_historico() (carga inicial)
+    # Depois: a cada 2 minutos executa consumir_novos()
+    
+## Funcionalidades principais
+
+| Função | Quando usar | O que faz |
+|--------|-------------|-----------|
+| `obter_ultimo_timestamp()` | Interno | Descobre último dado processado |
+| `consumir_historico()` | Primeira execução | Carrega todos os dados antigos |
+| `consumir_novos()` | Execuções seguintes | Busca apenas dados novos |
+| `executar_continuamente()` | Deixar rodando | Loop automático a cada 2 minutos |
+
+## Modos de Execução
 
 def consumir_novos():
     """Busca apenas dados novos (incremental)"""
@@ -133,37 +162,61 @@ def executar_continuamente(intervalo=120):
     """Loop contínuo a cada 2 minutos"""
     # Primeiro: carga histórica
     # Depois: coleta incremental a cada 120 segundos
-Modos de Execução Futuros
 
-# Primeira execução - carregar histórico
+## Modos de Execução Futuros
+
+ Primeira execução - carregar histórico
 python consumer.py historico
 
-# Execução contínua (a cada 2 minutos)
+ Execução contínua (a cada 2 minutos)
 python consumer.py continuo
 
-# Buscar apenas dados novos (uma vez)
+ Buscar apenas dados novos (uma vez)
 python consumer.py novos
 
-# Testar últimos 100 registros
+ Testar últimos 100 registros
 python consumer.py recentes 100
 Variáveis de Ambiente Necessárias
 
-# Configurar no Railway ou localmente
-API_URL=http://endereco-da-api:8000
-DB_HOST=localhost
-DB_USER=usuario
-DB_PASSWORD=senha
-DB_NAME=pipeline_etl
-📊 KPIs Gerados na Camada Ouro
-KPI	Descrição	Fórmula
-Disponibilidade	Tempo operacional	(Status OPERANDO) / Total
-Performance	Velocidade vs ideal	Velocidade_media / 1500
-Qualidade	Produção sem anomalias	1 - (Anomalias/Total)
-OEE	Eficiência global	Disponibilidade × Performance × Qualidade
-Temp_Processo	Temperatura da máquina	AVG/MAX/MIN (temp_processo_celsius)
-Temp_Ambiente	Temperatura do ar	AVG/MAX/MIN (temp_ar_celsius)
-🔍 Consultas Úteis
-sql
+## Fluxo de Execução
+
+1. Início
+   - Verificar se há tabelas
+   - Conectar ao banco
+
+2. Primeira execução (historico)
+   - Buscar todos os dados da API
+   - Salvar na Bronze
+   - Processar para Prata
+   - Calcular KPIs na Ouro
+
+3. Execuções seguintes (novos)
+   - Verificar último timestamp
+   - Buscar apenas dados novos
+   - Processar apenas os novos
+   - Recalcular KPIs
+
+4. Modo contínuo
+   - Repetir passo 3 a cada 2 minutos
+
+## Configurar no Railway ou localmente
+<p>API_URL=http://endereco-da-api:8000</p>
+<p>DB_HOST=localhost</p>
+<p>DB_USER=usuario</p>
+<p>DB_PASSWORD=senha</p>
+<p>DB_NAME=pdai_industrial</p>
+
+### 📊 KPIs Gerados na Camada Ouro
+- KPI	Descrição	Fórmula
+- Disponibilidade	Tempo operacional	(Status OPERANDO) / Total
+- Performance	Velocidade vs ideal	Velocidade_media / 1500
+- Qualidade	Produção sem anomalias	1 - (Anomalias/Total)
+- OEE	Eficiência global	Disponibilidade × Performance × Qualidade
+- Temp_Processo	Temperatura da máquina	AVG/MAX/MIN (temp_processo_celsius)
+- Temp_Ambiente	Temperatura do ar	AVG/MAX/MIN (temp_ar_celsius)
+
+### 🔍 Consultas Úteis
+
 -- Ver OEE das máquinas
 SELECT * FROM ouro WHERE nome_kpi LIKE 'oee_%';
 
@@ -189,18 +242,19 @@ Requests - Consumo de API (futuro)
 
 mysql-connector-python - Conexão com MySQL
 
-📦 Dependências
+### 📦 Dependências
 
 mysql-connector-python>=8.0.0
 requests>=2.31.0
 python-dotenv>=1.0.0
-🧹 Limpeza do Banco
-python
+
+### 🧹 Limpeza do Banco
 from processor import limpar_todas_camadas
 
-# Remove todos os dados das 3 camadas
 limpar_todas_camadas()
-📈 Próximos Passos (Roadmap)
+
+# 📈 Próximos Passos (Roadmap)
+
 ✅ Pipeline ETL com arquivo JSON local
 
 ✅ Cálculo de KPIs na camada Ouro
